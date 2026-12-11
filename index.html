@@ -58,9 +58,8 @@ button.sm{min-height:36px;padding:0 10px;font-size:14px}
 .phead{font-size:13px;color:var(--mut);font-weight:600;margin-bottom:4px}
 .prow .amt{text-align:end;font-variant-numeric:tabular-nums;font-weight:700}
 .prow .del{min-height:44px;padding:0;background:transparent;color:var(--mut);border:1.5px solid var(--line);font-size:18px}
-@media(max-width:560px){.phead{display:none}.prow{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto 44px;background:var(--card);padding:8px;border-radius:10px;margin-bottom:8px}.prow .pn{grid-column:1/-1}.prow .amt{min-width:5em}}
+@media(max-width:560px){.prow,.phead{grid-template-columns:minmax(0,1fr) 3.4em 5.2em 36px;gap:4px}.phead span:nth-child(4),.prow .amt{display:none}.phead span:last-child{display:none}.prow input{padding:8px 8px}.prow .del{min-height:44px;font-size:16px}}
 .ml{margin:0}.ml span{display:none}
-@media(max-width:560px){.ml span{display:block;font-size:12px;margin-bottom:2px}.prow{align-items:end}.prow .amt{padding-bottom:12px}}
 .items{color:var(--mut);font-size:13px;margin-top:2px}
 .invo{position:fixed;inset:0;z-index:30;background:light-dark(#e9ebee,#0b0e12);overflow:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .invo .bar{max-width:720px;margin:0 auto 12px;display:flex;flex-wrap:wrap;gap:8px}
@@ -158,7 +157,7 @@ main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env
       <div class="kp"><span>Pending payments (all time)</span><b id="mPend">0</b></div>
     </div>
     <p class="status" id="status"></p>
-    <p class="status"><span id="who"></span> <button type="button" class="sm ghost" id="out" hidden>Log out</button></p>
+    <p class="status"><span id="who"></span> <button type="button" class="sm ghost" id="shopBtn">Shop details</button> <button type="button" class="sm ghost" id="out" hidden>Log out</button></p>
   </div>
 
   <div class="formbox v-add">
@@ -223,10 +222,9 @@ main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env
 
 <div id="invo" class="invo" hidden>
   <div class="bar">
-    <button type="button" id="iShare">Share invoice</button>
-    <button type="button" class="ghost" id="iWa" style="background:var(--bg)">WhatsApp text</button>
-    <button type="button" class="ghost" id="iPrint" style="background:var(--bg)">Print / PDF</button>
-    <button type="button" class="ghost" id="iShop" style="background:var(--bg)">Shop details</button>
+    <button type="button" id="iWa" style="background:#1fa855;border-color:#1fa855;color:#fff">Send PDF on WhatsApp</button>
+    <button type="button" id="iShare">Share PDF</button>
+    <button type="button" class="ghost" id="iPrint" style="background:var(--bg)">Print</button>
     <button type="button" class="ghost" id="iClose" style="background:var(--bg)">Close</button>
   </div>
   <img id="iImg" alt="Invoice">
@@ -474,10 +472,12 @@ $('fShop').addEventListener('submit',async e=>{e.preventDefault();
   if(curInv)openInvoice(curInv);
   if(sb&&session){const {error}=await sb.from('shop').upsert(shop);toast(error?'Saved on this phone only — no internet':'Shop details saved')}
 });
-$('iShop').onclick=openShop;
+
+
+$('shopBtn').onclick=()=>{curInv=null;openShop()};
 
 /* ---------- invoice ---------- */
-let curInv=null,curBlob=null;
+let curInv=null,curBlob=null,curCanvas=null;
 const rs=n=>'₹'+(Math.round(n*100)/100).toLocaleString('en-IN',{minimumFractionDigits:Math.round(n)===n?0:2,maximumFractionDigits:2});
 function ensureInv(j){if(j.inv)return j;const n=Math.max(0,...[...jobs.values()].map(x=>num(x.inv)))+1;const u={...j,inv:n};put('jobs',u);return u}
 function wrap(ctx,t,w){const out=[];for(const para of String(t).split('\n')){let line='';for(const word of para.split(' ')){const tryL=line?line+' '+word:word;if(ctx.measureText(tryL).width>w&&line){out.push(line);line=word}else line=tryL}out.push(line)}return out}
@@ -491,7 +491,7 @@ async function drawInvoice(j){
   const Ln=(yy,col='#d5d9de',wd=2)=>ops.push(()=>{x.fillStyle=col;x.fillRect(P,yy,W-2*P,wd)});
   x.font=`800 40px ${F}`;
   // header band
-  const nameLines=wrap(x,S.name||'Your shop name',W-2*P);x.font=`400 22px ${F}`;
+  const nameLines=S.name?wrap(x,S.name,W-2*P):[];x.font=`400 22px ${F}`;
   const addrLines=S.address?wrap(x,S.address,W-2*P):[];
   const hh=P+nameLines.length*46+addrLines.length*30+(S.phone||S.gstin?32:0)+28;
   Rct(0,hh,'#ffd84a');
@@ -534,26 +534,47 @@ async function drawInvoice(j){
 }
 async function openInvoice(id){
   let j=jobs.get(id);if(!j)return;
-  if(!shop||!shop.name){curInv=id;openShop();toast('Add your shop details once for the invoice');}
   j=ensureInv(j);curInv=id;
-  const c=await drawInvoice(j);
+  const c=await drawInvoice(j);curCanvas=c;
   curBlob=await new Promise(res=>c.toBlob(res,'image/png'));
   const old=$('iImg').src;$('iImg').src=URL.createObjectURL(curBlob);if(old.startsWith('blob:'))URL.revokeObjectURL(old);
   $('invo').hidden=false;$('invo').scrollTop=0;
 }
-function invText(j){const S=shop||{},items=jobItems(j),lab=num(j.labour),tot=lab+items.reduce((a,i)=>a+i.q*i.r,0);
-  return [`*${S.name||'Invoice'}*`,`Invoice INV-${j.inv} · ${new Date(j.date+'T00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`,`Vehicle: ${j.veh||'-'}`,'',
-    ...(items.length?['*Parts*',...items.map(i=>`${i.n} ${i.q!==1?'×'+i.q+' ':''}— ${rs(i.q*i.r)}`),'']:[]),
-    `*Labour* (${j.work||'service'}) — ${rs(lab)}`,'',`*Total: ${rs(tot)}*`,j.pay==='Pending'?'Payment pending':`Paid (${j.pay})`,'',S.footer||'Thank you!'].join('\n')}
 $('iClose').onclick=()=>{$('invo').hidden=true;curInv=null};
 $('iPrint').onclick=()=>window.print();
-$('iShare').onclick=async()=>{const j=jobs.get(curInv);if(!j||!curBlob)return;
-  const f=new File([curBlob],`Invoice-INV-${j.inv}-${(j.veh||'').replace(/\W/g,'')}.png`,{type:'image/png'});
-  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Invoice INV-'+j.inv});return}}catch(e){if(e.name==='AbortError')return}
-  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();toast('Invoice image downloaded — attach it in WhatsApp');
+let pdfLib=null;
+function loadPdfLib(){return pdfLib||(pdfLib=new Promise((ok,no)=>{const t=document.createElement('script');t.src='jspdf.js';t.onload=()=>ok(window.jspdf.jsPDF);t.onerror=()=>{pdfLib=null;no(new Error('Could not load PDF maker'))};document.head.append(t)}))}
+async function makePdf(){
+  const j=jobs.get(curInv);if(!j||!curCanvas)throw new Error('No invoice');
+  const jsPDF=await loadPdfLib();const w=148,h=w*curCanvas.height/curCanvas.width;
+  const doc=new jsPDF({unit:'mm',format:[w,Math.max(h,60)],compress:true});
+  doc.addImage(curCanvas.toDataURL('image/jpeg',0.9),'JPEG',0,0,w,h);
+  return new File([doc.output('blob')],`Invoice-INV-${j.inv}${j.veh?'-'+j.veh.replace(/\W/g,''):''}.pdf`,{type:'application/pdf'});
+}
+function busy(b,on,label){b.disabled=on;if(on){b.dataset.t=b.textContent;b.textContent=label}else if(b.dataset.t)b.textContent=b.dataset.t}
+function saveFile(f){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('iShare').onclick=async e=>{const b=e.currentTarget;busy(b,true,'Making PDF…');
+  try{const f=await makePdf();
+    try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:f.name});return}}catch(err){if(err.name==='AbortError')return}
+    saveFile(f);toast('PDF downloaded');
+  }catch(err){console.error(err);toast(err.message||'Could not make PDF')}finally{busy(b,false)}};
+$('iWa').onclick=async e=>{
+  const j=jobs.get(curInv);if(!j)return;const b=e.currentTarget;
+  let ph=String(j.phone||'').replace(/\D/g,'');if(ph.length===10)ph='91'+ph;else if(ph.length===11&&ph[0]==='0')ph='91'+ph.slice(1);
+  if(!ph){toast('Add the customer phone number to this job first');return}
+  if(!sb||!session){toast('Log in and connect to the internet first');return}
+  const win=window.open('','_blank');busy(b,true,'Uploading PDF…');
+  try{
+    const f=await makePdf(),path=`${j.date.slice(0,7)}/${f.name.replace(/\.pdf$/,'')}-${j.id}.pdf`;
+    const up=await sb.storage.from('invoices').upload(path,f,{upsert:true,contentType:'application/pdf'});if(up.error)throw up.error;
+    const sg=await sb.storage.from('invoices').createSignedUrl(path,60*60*24*60,{download:f.name});if(sg.error)throw sg.error;
+    const S=shop||{},tot=num(j.labour)+jobItems(j).reduce((a,i)=>a+i.q*i.r,0);
+    const msg=`Hello ${j.cust||''}, your invoice INV-${j.inv} from ${S.name||'our shop'} for vehicle ${j.veh||''}.\nTotal: ${rs(tot)}${j.pay==='Pending'?' (payment pending)':' — paid, thank you!'}\n\nDownload PDF: ${sg.data.signedUrl}`;
+    const url='https://wa.me/'+ph+'?text='+encodeURIComponent(msg);
+    if(win)win.location.href=url;else location.href=url;
+  }catch(err){console.error(err);if(win)win.close();toast('Could not send: '+(err.message||'check internet'))}
+  finally{busy(b,false)}
 };
-$('iWa').onclick=()=>{const j=jobs.get(curInv);if(!j)return;let ph=String(j.phone||'').replace(/\D/g,'');if(ph.length===10)ph='91'+ph;
-  window.open('https://wa.me/'+(ph||'')+'?text='+encodeURIComponent(invText(j)),'_blank')};
 
 /* ---------- CSV ---------- */
 function csv(){const mon=$('month').value;const c=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
