@@ -485,7 +485,7 @@ async function drawInvoice(j){
   try{await document.fonts.ready}catch(e){}
   const W=1000,P=56,c=document.createElement('canvas'),x=c.getContext('2d'),F='Manrope, system-ui, sans-serif',S=shop||{};
   const items=jobItems(j),lab=num(j.labour),pt=items.reduce((a,i)=>a+i.q*i.r,0),tot=lab+pt;
-  const ops=[];let y=P;
+  const ops=[],brk=[];let y=P;
   const T=(t,px,yy,o={})=>ops.push(()=>{x.font=`${o.w||400} ${px}px ${F}`;x.fillStyle=o.c||'#101418';x.textAlign=o.a||'left';x.fillText(t,o.x??P,yy)});
   const Rct=(yy,h,col)=>ops.push(()=>{x.fillStyle=col;x.fillRect(0,yy,W,h)});
   const Ln=(yy,col='#d5d9de',wd=2)=>ops.push(()=>{x.fillStyle=col;x.fillRect(P,yy,W-2*P,wd)});
@@ -515,11 +515,11 @@ async function drawInvoice(j){
   y+=26;
   const row=(desc,q,rt,amt,sub)=>{x.font=`600 22px ${F}`;const dl=wrap(x,desc,cQ-P-90);x.font=`400 18px ${F}`;const sl=sub?wrap(x,sub,cQ-P-90):[];
     y+=34;dl.forEach((l,k)=>T(l,22,y+k*30,{w:600}));T(q,22,y,{a:'right',x:cQ});T(rt,22,y,{a:'right',x:cR});T(amt,22,y,{w:700,a:'right',x:cA});
-    y+=(dl.length-1)*30;sl.forEach(l=>{y+=26;T(l,18,y,{c:'#5b6470'})});y+=18;Ln(y)};
+    y+=(dl.length-1)*30;sl.forEach(l=>{y+=26;T(l,18,y,{c:'#5b6470'})});y+=18;Ln(y);brk.push(y+2)};
   if(items.length){y+=34;T('Parts',18,y,{w:800,c:'#5b6470'});y+=6}
   for(const i of items)row(i.n,String(i.q),rs(i.r),rs(i.q*i.r));
   if(lab||!items.length){y+=34;T('Labour',18,y,{w:800,c:'#5b6470'});y+=6;row('Labour charges','','',rs(lab),j.work?'Work done: '+j.work:'')}
-  y+=40;
+  brk.push(y+4);y+=40;
   const tl=(k,v,big)=>{T(k,big?26:22,y,{w:big?800:500,a:'right',x:cR});T(v,big?30:22,y,{w:big?800:600,a:'right',x:cA});y+=big?0:36};
   if(items.length)tl('Parts total',rs(pt));
   tl('Labour total',rs(lab));
@@ -530,6 +530,7 @@ async function drawInvoice(j){
   T(S.footer||'Thank you for your business!',22,y,{c:'#4a525c'});y+=P;
   c.width=W*2;c.height=y*2;x.scale(2,2);x.fillStyle='#fff';x.fillRect(0,0,W,y);x.textBaseline='alphabetic';
   for(const f of ops)f();
+  c.breaks=brk.map(v=>v*2);
   return c;
 }
 async function openInvoice(id){
@@ -546,9 +547,19 @@ let pdfLib=null;
 function loadPdfLib(){return pdfLib||(pdfLib=new Promise((ok,no)=>{const t=document.createElement('script');t.src='jspdf.js';t.onload=()=>ok(window.jspdf.jsPDF);t.onerror=()=>{pdfLib=null;no(new Error('Could not load PDF maker'))};document.head.append(t)}))}
 async function makePdf(){
   const j=jobs.get(curInv);if(!j||!curCanvas)throw new Error('No invoice');
-  const jsPDF=await loadPdfLib();const w=148,h=w*curCanvas.height/curCanvas.width;
-  const doc=new jsPDF({unit:'mm',format:[w,Math.max(h,60)],compress:true});
-  doc.addImage(curCanvas.toDataURL('image/jpeg',0.9),'JPEG',0,0,w,h);
+  const jsPDF=await loadPdfLib();
+  // Standard A4 portrait page; the invoice fills the width and continues on more pages if long
+  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
+  const PW=210,PH=297,M=10,iw=PW-2*M,ih=PH-2*M,cw=curCanvas.width,ch=curCanvas.height;
+  const pxPerPage=Math.floor(cw*ih/iw);
+  const br=curCanvas.breaks||[];
+  for(let y=0,pg=0,end;y<ch;y=end,pg++){
+    end=y+pxPerPage>=ch?ch:Math.max(...br.filter(b=>b>y+100&&b<=y+pxPerPage),0)||y+pxPerPage;
+    const sh=end-y,part=document.createElement('canvas');part.width=cw;part.height=sh;
+    const pc=part.getContext('2d');pc.fillStyle='#fff';pc.fillRect(0,0,cw,sh);pc.drawImage(curCanvas,0,y,cw,sh,0,0,cw,sh);
+    if(pg)doc.addPage('a4','portrait');
+    doc.addImage(part.toDataURL('image/jpeg',0.92),'JPEG',M,M,iw,iw*sh/cw);
+  }
   return new File([doc.output('blob')],`Invoice-INV-${j.inv}${j.veh?'-'+j.veh.replace(/\W/g,''):''}.pdf`,{type:'application/pdf'});
 }
 function busy(b,on,label){b.disabled=on;if(on){b.dataset.t=b.textContent;b.textContent=label}else if(b.dataset.t)b.textContent=b.dataset.t}
