@@ -60,6 +60,13 @@ button.sm{min-height:36px;padding:0 10px;font-size:14px}
 .prow .del{min-height:44px;padding:0;background:transparent;color:var(--mut);border:1.5px solid var(--line);font-size:18px}
 @media(max-width:560px){.prow,.phead{grid-template-columns:minmax(0,1fr) 3.4em 5.2em 36px;gap:4px}.phead span:nth-child(4),.prow .amt{display:none}.phead span:last-child{display:none}.prow input{padding:8px 8px}.prow .del{min-height:44px;font-size:16px}}
 .ml{margin:0}.ml span{display:none}
+.vdlg{max-width:480px;width:calc(100% - 24px);margin:auto auto 12px;border-radius:16px}
+.vmic{display:flex;align-items:center;gap:14px;margin:6px 0 12px}
+.vmic button{width:72px;height:72px;border-radius:50%;padding:0;display:grid;place-items:center;background:var(--yel);color:#101418;border:0;flex:none}
+.vmic button.on{background:#c0261c;color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 10px #c0261c33}}
+@media(prefers-reduced-motion:reduce){.vmic button.on{animation:none}}
+.vprev{width:100%;font-size:15px}.vprev td,.vprev th{padding:6px 4px}
 .items{color:var(--mut);font-size:13px;margin-top:2px}
 .invo{position:fixed;inset:0;z-index:30;background:light-dark(#e9ebee,#0b0e12);overflow:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .invo .bar{max-width:720px;margin:0 auto 12px;display:flex;flex-wrap:wrap;gap:8px}
@@ -178,7 +185,7 @@ main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env
       <div class="full parts" role="group" aria-labelledby="pLab"><label id="pLab">Parts billed to customer</label>
         <div class="phead" aria-hidden="true"><span>Part name</span><span>Qty</span><span>Price (₹)</span><span>Amount</span><span></span></div>
         <div id="prows"></div>
-        <div class="actions" style="justify-content:space-between;margin-top:8px"><button type="button" class="ghost sm" id="addPart">+ Add part</button><span>Parts total: <b id="pTot">₹0</b></span></div>
+        <div class="actions" style="justify-content:space-between;margin-top:8px"><span class="actions"><button type="button" class="ghost sm" id="addPart">+ Add part</button><button type="button" class="sm" id="voiceBtn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="vertical-align:-3px;margin-right:4px" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Add by voice</button></span><span>Parts total: <b id="pTot">₹0</b></span></div>
         <datalist id="pnames"></datalist></div>
       <div><label for="jPCost">Parts cost, what you paid (₹)</label><input id="jPCost" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
       <div><label for="jPay">Payment</label><select id="jPay"><option>Cash</option><option>UPI</option><option>Card</option><option>Bank transfer</option><option>Pending</option></select></div>
@@ -239,6 +246,15 @@ main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env
     <div><label for="sFoot">Note at bottom (optional)</label><input id="sFoot" placeholder="Thank you! Visit again."></div>
     <div class="actions"><button type="submit" id="sSave">Save</button><button type="button" class="ghost" id="sCancel">Cancel</button></div>
   </form>
+</dialog>
+<dialog id="vDlg" class="vdlg" aria-labelledby="vTitle">
+  <h2 id="vTitle" style="margin:0 0 4px">Speak the parts</h2>
+  <p class="status" style="margin:0 0 10px">Say the part name, quantity and price. Say <b>"next"</b> between parts.<br>Example: <i>"Engine oil 3 quantity 420 rupees, next, oil filter 180"</i></p>
+  <div class="vmic"><button type="button" id="vMic" aria-label="Start speaking"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><span id="vState" role="status">Tap the mic and speak</span></div>
+  <label for="vText">What I heard (you can correct it)</label>
+  <textarea id="vText" rows="3" placeholder="Your words appear here"></textarea>
+  <div id="vPrev" style="margin-top:10px"></div>
+  <div class="actions" style="margin-top:12px"><button type="button" id="vAdd" disabled>Add to bill</button><button type="button" class="ghost" id="vCancel">Cancel</button></div>
 </dialog>
 <div id="login" class="login" hidden>
   <form id="fLogin" autocomplete="on">
@@ -462,6 +478,89 @@ $('prows').addEventListener('input',e=>{
 });
 $('prows').addEventListener('click',e=>{const b=e.target.closest('.del');if(!b)return;b.closest('.prow').remove();if(!$('prows').children.length)addRow();calc()});
 $('prows').addEventListener('focusin',()=>{const names=[...new Set([...lastPrices().values()].map(i=>i.n))].slice(-300);$('pnames').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('')});
+
+/* ---------- add parts by voice ---------- */
+// Voice parser: turns spoken text into [{n,q,r}] part rows
+const NW={zero:0,one:1,won:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+const MUL={hundred:100,thousand:1000,lakh:100000,lakhs:100000,lac:100000};
+function wordsToNums(t){
+  const w=t.split(' '),out=[];let cur=null,total=0,has=false;
+  const flush=()=>{if(has){out.push(String(total+(cur||0)));cur=null;total=0;has=false}};
+  for(let i=0;i<w.length;i++){
+    const x=w[i];
+    if(NW[x]!=null){cur=(cur||0)+NW[x];has=true;continue}
+    if(MUL[x]&&has){if(MUL[x]===100)cur=(cur||1)*100;else{total=(total+(cur||1))*MUL[x];cur=null}continue}
+    if(x==='and'&&has&&NW[w[i+1]]!=null)continue; // "two hundred and fifty"
+    flush();out.push(x);
+  }
+  flush();return out.join(' ');
+}
+const QTY=new Set(['qty','quantity','quantities','pieces','piece','pcs','pc','nos','no','numbers','number','units','unit','sets','set','pairs','pair','x','times','into','count']);
+const STRONGQ=new Set(['qty','quantity','quantities','pieces','piece','pcs','pc','nos','into','x','times','count']);
+const PRICE=new Set(['rs','rupees','rupee','rupay','rupaye','price','rate','each','at','cost','per','inr']);
+const TOTAL=new Set(['amount','total']);
+const STOP=new Set(['and','of','the','a','an','for','with','is','add','part','parts','item','name','please','okay','ok','only']);
+function parseSegment(seg){
+  let t=' '+seg.toLowerCase()+' ';
+  t=t.replace(/₹\s*/g,' rs ').replace(/(\d),(?=\d{2,3}\b)/g,'$1').replace(/(\d)\s*(rs|rupees?)\b/g,'$1 $2').replace(/\brs\.?(?=\d)/g,'rs ')
+     .replace(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/g,'$1 into $2').replace(/[^a-z0-9. ]+/g,' ').replace(/\.(?!\d)/g,' ').replace(/\s+/g,' ').trim();
+  const w=wordsToNums(t).split(' ').filter(Boolean);
+  const isN=x=>/^\d+(\.\d+)?$/.test(x);
+  let qty=null,price=null,total=null;const used=new Set(),loose=[];
+  w.forEach((x,i)=>{
+    if(!isN(x))return;const v=parseFloat(x),p=w[i-1],n=w[i+1],pFree=!used.has(i-1);
+    if(n==='into'||n==='x'){qty=v;used.add(i).add(i+1);return}
+    if(pFree&&(TOTAL.has(p)||(PRICE.has(p)&&TOTAL.has(w[i-2])))){total=v;used.add(i).add(i-1);return}
+    if(pFree&&PRICE.has(p)){price=v;used.add(i).add(i-1);return}
+    if(pFree&&(p==='qty'||p==='quantity'||p==='count'||p==='into')){qty=v;used.add(i).add(i-1);return}
+    if(QTY.has(n)){qty=v;used.add(i).add(i+1);return}
+    if(PRICE.has(n)){price=v;used.add(i).add(i+1);return}
+    if(/^(litres?|liters?|ltr|l|kg|kgs|ml)$/.test(n||''))return; // "1 litre" stays in the part name
+    loose.push(i);
+  });
+  for(const i of loose){const v=parseFloat(w[i]);
+    if(loose.length>=2&&qty===null&&price===null&&total===null&&i===loose[0]){qty=v;used.add(i);continue}
+    if(price===null&&total===null){price=v;used.add(i);continue}
+    if(qty===null){qty=v;used.add(i)}
+  }
+  if(!(qty>0))qty=1;
+  if(price===null&&total!==null)price=Math.round(total/qty*100)/100;
+  const name=w.filter((x,i)=>!used.has(i)&&!STRONGQ.has(x)&&!PRICE.has(x)&&!TOTAL.has(x)&&!STOP.has(x)).join(' ').trim();
+  if(!name&&price===null)return null;
+  return {n:(name||'Part').replace(/\b[a-z]/g,c=>c.toUpperCase()),q:qty,r:price??0};
+}
+function parseVoice(text){
+  return String(text).split(/\s*(?:\bnext part\b|\bnext item\b|\bnext\b|\bthen\b|;|\n)\s*/i).map(s=>s.trim()).filter(Boolean).map(parseSegment).filter(Boolean);
+}
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,listening=false,heardBefore='';
+function vPreview(){
+  const rows=parseVoice($('vText').value);$('vAdd').disabled=!rows.length;
+  $('vPrev').innerHTML=rows.length?`<table class="vprev"><thead><tr><th>Part</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>${rows.map(i=>`<tr><td>${esc(i.n)}</td><td class="n">${esc(i.q)}</td><td class="n">${esc(money(i.r))}</td><td class="n"><b>${esc(money(i.q*i.r))}</b></td></tr>`).join('')}</tbody></table>`:'';
+  return rows;
+}
+function vSet(on,msg){listening=on;$('vMic').classList.toggle('on',on);$('vMic').setAttribute('aria-label',on?'Stop':'Start speaking');$('vState').textContent=msg}
+function vStart(){
+  if(!SR){vSet(false,'Voice typing is not available in this browser. Use Chrome on Android or Safari on iPhone, or type below.');return}
+  try{rec&&rec.abort()}catch(e){}
+  rec=new SR();rec.lang='en-IN';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+  heardBefore=$('vText').value.trim();
+  rec.onresult=e=>{const t=[...e.results].map(r=>r[0].transcript).join(' ').trim();$('vText').value=(heardBefore?heardBefore+' next ':'')+t;vPreview()};
+  rec.onerror=e=>{vSet(false,e.error==='not-allowed'||e.error==='service-not-allowed'?'Microphone blocked. Allow microphone for this site in your browser settings.':e.error==='no-speech'?"Didn't hear anything. Tap the mic and try again.":e.error==='network'?'Voice needs internet. Check your connection.':'Could not hear clearly. Tap the mic and try again.')};
+  rec.onend=()=>{if(listening)vSet(false,parseVoice($('vText').value).length?'Check the parts below. Tap the mic to add more.':'Tap the mic and speak')};
+  try{rec.start();vSet(true,'Listening… speak now')}catch(e){vSet(false,'Could not start the microphone. Try again.')}
+}
+$('voiceBtn').onclick=()=>{$('vText').value='';vPreview();vSet(false,'Tap the mic and speak');try{$('vDlg').showModal()}catch(e){$('vDlg').setAttribute('open','')}vStart()};
+$('vMic').onclick=()=>{if(listening){try{rec.stop()}catch(e){}vSet(false,'Stopped')}else vStart()};
+$('vText').addEventListener('input',vPreview);
+$('vCancel').onclick=()=>{try{rec&&rec.abort()}catch(e){}listening=false;$('vDlg').close()};
+$('vDlg').addEventListener('close',()=>{try{rec&&rec.abort()}catch(e){}listening=false});
+$('vAdd').onclick=()=>{
+  const rows=vPreview();if(!rows.length)return;
+  for(const d of [...$('prows').children])if(!d.querySelector('.pn').value.trim()&&!num(d.querySelector('.pr').value))d.remove();
+  for(const it of rows)addRow(it);
+  calc();$('vDlg').close();toast(rows.length===1?'1 part added':rows.length+' parts added');
+};
 
 /* ---------- shop details ---------- */
 function openShop(){const s=shop||{};$('sName').value=s.name||'';$('sAddr').value=s.address||'';$('sPhone').value=s.phone||'';$('sGst').value=s.gstin||'';$('sFoot').value=s.footer||'';try{$('shopDlg').showModal()}catch(e){}}
